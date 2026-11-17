@@ -3782,7 +3782,10 @@ ati8514_recalctimings(svga_t *svga)
         else
             dev->ven_clock = mach->accel.clock_sel & 0x7c;
 
-        dev->accel.ge_offset           -= mach->accel.crt_offset;
+        /* The CRT starts each frame at CRT_OFFSET; the engine draws at GE_OFFSET
+           independently, so a page flip is a CRT_OFFSET write alone. */
+        dev->memaddr_latch     = mach->accel.crt_offset >> 2;
+        mach->accel.crt_offset = 0;
 
         mach_log(mach->log,"HDISP=%d, VDISP=%d, shadowset=%x, 8514/A mode=%x, clocksel=%02x.\n",
                  dev->hdisp, dev->vdisp, mach->shadow_set & 0x03, dev->accel.advfunc_cntl & 0x05, mach->accel.clock_sel & 0x01);
@@ -3876,9 +3879,14 @@ mach8_recalctimings(svga_t *svga)
         if (dev->bpp) {
             dev->accel.ge_offset <<= 1;
             mach->accel.crt_offset <<= 1;
+            dev->memaddr_latch = 0;
         } else {
             dev->accel.ge_offset <<= 2;
             mach->accel.crt_offset <<= 2;
+            /* 8 bpp: the CRT starts each frame at CRT_OFFSET and the engine draws
+               at GE_OFFSET independently, so a page flip is a CRT_OFFSET write. */
+            dev->memaddr_latch     = mach->accel.crt_offset >> 2;
+            mach->accel.crt_offset = 0;
         }
 
         dev->accel.ge_offset -= mach->accel.crt_offset;
@@ -5157,12 +5165,16 @@ mach_accel_out_fifo(mach_t *mach, svga_t *svga, ibm8514_t *dev, uint16_t port, u
                 WRITE8(port, mach->accel.crt_offset_lo, val);
             }
             mach_log(mach->log,"ATI 8514/A: (0x%04x) CRT Offset Low val=0x%02x, len=%d.\n", port, val, len);
+            if (!ATI_MACH32 && !dev->bpp)
+                dev->memaddr_latch = mach->accel.crt_offset_lo | (mach->accel.crt_offset_hi << 16);
             break;
 
         case 0x2eee:
         case 0x2eef:
             mach->accel.crt_offset_hi = val & 0x0f;
             mach_log(mach->log,"ATI 8514/A: (0x%04x) CRT Offset High val=0x%02x, len=%d.\n", port, val, len);
+            if (!ATI_MACH32 && !dev->bpp)
+                dev->memaddr_latch = mach->accel.crt_offset_lo | (mach->accel.crt_offset_hi << 16);
             break;
 
         case 0x32ee:
