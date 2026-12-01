@@ -331,6 +331,60 @@ io_debug_check_addr(uint16_t port)
 }
 #endif
 
+/* Cycles a port access costs beyond its opcode, by width (byte, word, dword): 0 unless a
+   machine model sets them, as the Inboard does for its bus synchronisation. String I/O pays
+   them per element. */
+int io_bus_cycles[3] = { 0, 0, 0 };
+
+/* DIAGNOSTIC, not for upstream: IO_CENSUS=1 counts every port access by port and
+   direction; the guest writing C5h to port 80h prints the busiest ports to the log
+   and starts the count again (DEBUG: o 80 c5). */
+static int      io_census_on = -1;
+static uint32_t io_census_rd[65536];
+static uint32_t io_census_wr[65536];
+
+static void
+io_census_dump(void)
+{
+    uint32_t total = 0;
+    int      shown;
+    int      i;
+
+    for (i = 0; i < 65536; i++)
+        total += io_census_rd[i] + io_census_wr[i];
+    pclog("IOC total %u\n", total);
+    for (shown = 0; shown < 40; shown++) {
+        uint32_t best = 0;
+        int      at   = -1;
+
+        for (i = 0; i < 65536; i++) {
+            if (io_census_rd[i] + io_census_wr[i] > best) {
+                best = io_census_rd[i] + io_census_wr[i];
+                at   = i;
+            }
+        }
+        if (at < 0)
+            break;
+        pclog("IOC %04x rd %u wr %u\n", at, io_census_rd[at], io_census_wr[at]);
+        io_census_rd[at] = io_census_wr[at] = 0;
+    }
+    memset(io_census_rd, 0, sizeof(io_census_rd));
+    memset(io_census_wr, 0, sizeof(io_census_wr));
+}
+
+static inline void
+io_census(uint16_t port, int wr)
+{
+    if (io_census_on < 0)
+        io_census_on = getenv("IO_CENSUS") != NULL;
+    if (io_census_on) {
+        if (wr)
+            io_census_wr[port]++;
+        else
+            io_census_rd[port]++;
+    }
+}
+
 uint8_t
 inb(uint16_t port)
 {
@@ -341,6 +395,9 @@ inb(uint16_t port)
 #ifdef ENABLE_IO_LOG
     uint8_t qfound = 0;
 #endif
+
+    cycles -= io_bus_cycles[0];
+    io_census(port, 0);
 
     io_port = port;
 
@@ -411,6 +468,11 @@ outb(uint16_t port, uint8_t val)
     uint8_t qfound = 0;
 #endif
 
+    cycles -= io_bus_cycles[0];
+    io_census(port, 1);
+    if ((port == 0x80) && (val == 0xc5) && (io_census_on > 0))
+        io_census_dump();
+
     io_port = port;
     io_val  = val;
 
@@ -470,6 +532,9 @@ inw(uint16_t port)
     uint8_t  qfound = 0;
 #endif
     uint8_t  ret8[2];
+
+    cycles -= io_bus_cycles[1];
+    io_census(port, 0);
 
     io_port = port;
 
@@ -552,6 +617,9 @@ outw(uint16_t port, uint16_t val)
     uint8_t qfound = 0;
 #endif
 
+    cycles -= io_bus_cycles[1];
+    io_census(port, 1);
+
     io_port = port;
     io_val  = val;
 
@@ -627,6 +695,9 @@ inl(uint16_t port)
 #ifdef ENABLE_IO_LOG
     uint8_t  qfound = 0;
 #endif
+
+    cycles -= io_bus_cycles[2];
+    io_census(port, 0);
 
     io_port = port;
 
@@ -739,6 +810,9 @@ outl(uint16_t port, uint32_t val)
 #ifdef ENABLE_IO_LOG
     uint8_t qfound = 0;
 #endif
+
+    cycles -= io_bus_cycles[2];
+    io_census(port, 1);
 
     io_port = port;
     io_val  = val;
