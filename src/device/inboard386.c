@@ -206,25 +206,6 @@ inboard386_apply_mem_timing(const inboard386_t *dev)
     if (native_write_baseline < 1)
         native_write_baseline = 1;
 
-    /* Accelerated, a port access still waits for the Inboard to synchronise with the 4.77 MHz
-       bus: 5.695 us a byte, 7.638 a word, 12.729 a dword, measured on the 5160 and the same
-       for every ISA device (memory iowidth-measured, tools/gen_iowidth_probe.py). Without it
-       a bench in this model under-prices port writes about 7x against CPU work. The opcode
-       already charges 12 + io_waitstates of it. */
-    if ((dev->speed & 0x1e) && (cpu_s != NULL)) {
-        static const double io_us[3] = { 5.695, 7.638, 12.729 };
-        int                 k;
-
-        for (k = 0; k < 3; k++) {
-            io_bus_cycles[k] = (int) (io_us[k] * (double) cpu_s->rspeed / 1000000.0 + 0.5) -
-                               (12 + io_waitstates);
-            if (io_bus_cycles[k] < 0)
-                io_bus_cycles[k] = 0;
-        }
-    } else {
-        io_bus_cycles[0] = io_bus_cycles[1] = io_bus_cycles[2] = 0;
-    }
-
     if ((dev->speed & 0x1e) || (cpu_busspeed <= 4772728.0)) {
         /* Port 670h programmed (or genuinely at/below XT bus speed already) - let 86Box's
            own CPU-table defaults stand, unscaled. */

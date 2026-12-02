@@ -18,8 +18,6 @@
 #ifndef EMU_IO_H
 #define EMU_IO_H
 
-extern int  io_bus_cycles[3];
-
 extern void io_init(void);
 
 extern void io_sethandler_common(uint16_t base, uint16_t size,
