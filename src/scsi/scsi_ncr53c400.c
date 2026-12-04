@@ -256,11 +256,14 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                         old_ctrl = ncr400->status_ctrl;
                         ncr400->status_ctrl = (ncr400->status_ctrl & 0x87) | (val & 0x78);
 
+                        /* The line is the gate AND the 53C80 interrupt: opening the gate
+                           passes one already pending, and closing it leaves that pending. */
                         if (!ncr400->reset) {
-                            if ((val & 0x10) && !(old_ctrl & 0x10))
-                                ncr53c400_irq_enable(ncr, ncr400, 1);
-                            else if (!(val & 0x10) && (old_ctrl & 0x10))
-                                ncr53c400_irq_enable(ncr, ncr400, 0);
+                            if ((val & 0x10) && !(old_ctrl & 0x10)) {
+                                if (ncr->irq_state)
+                                    ncr5380_irq(ncr, 1);
+                            } else if (!(val & 0x10) && (old_ctrl & 0x10))
+                                ncr5380_irq(ncr, 0);
                         }
 
                         ncr53c400_log("Actual control status bit=%02x, reset=%d.\n", ncr400->status_ctrl, ncr400->reset);
