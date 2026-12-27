@@ -667,6 +667,16 @@ static const device_config_t ibmxt_inboard386_config[] = {
                 .files         = { "roms/machines/ibmxt/BIOS_5160_08NOV82_U18_1501512.BIN",
                                    "roms/machines/ibmxt/BIOS_5160_08NOV82_U19_5000027.BIN", "" }
             },
+            {
+                /* Built for the 5150: it reads the configuration switches through the 5150's PPI. */
+                .name          = "Super PC BIOS v2.5 (IBM 5150)",
+                .internal_name = "superpc25_5150",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 2,
+                .size          = 65536,
+                .files         = { "roms/machines/ibmpc82/SUPERPC25_5150.BIN", "" }
+            },
             { .files_no = 0 }
         }
     },
@@ -745,7 +755,11 @@ machine_ibmxt_inboard386_init(const machine_t *model)
 
     if (local == 0) // Offset for stock roms
         offset = 0x6000;
-    ret = bios_load_linear(fn, 0x000fe000, 65536, offset);
+    if (local == 2) { /* One 64 KB image with its own BASIC. */
+        ret          = bios_load_linear(fn, 0x000f0000, 65536, 0);
+        enable_basic = 0;
+    } else
+        ret = bios_load_linear(fn, 0x000fe000, 65536, offset);
 
     if (enable_basic && ret) {
         if (local == 0) { // needed for stock roms
@@ -779,7 +793,7 @@ machine_ibmxt_inboard386_init(const machine_t *model)
     if (bios_only || !ret)
         return ret;
 
-    device_add(&kbc_xt_device);
+    device_add((local == 2) ? &kbc_pc82_device : &kbc_xt_device);
 
     machine_xt_common_init(model, 0);
 
