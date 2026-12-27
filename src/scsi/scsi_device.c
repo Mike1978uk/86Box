@@ -606,6 +606,9 @@ scsi_bus_reselect(scsi_bus_t *scsi_bus)
         }
     if (nx == NULL)
         return -1;
+    /* The target lets go of the bus by itself, whether or not the host reads the status. */
+    while (scsi_bus->wait_data && (scsi_bus->bus_phase & BUS_IDLE))
+        scsi_bus_read(scsi_bus);
     if ((scsi_bus->state != STATE_IDLE) || (scsi_bus->bus_out & BUS_BSY))
         return 0;
 
