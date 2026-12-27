@@ -44,6 +44,7 @@
 #include <86box/scsi_pcscsi.h>
 #include <86box/scsi_qlogic.h>
 #include <86box/scsi_spock.h>
+#include <86box/scsi_tmc950.h>
 
 int scsi_card_current[SCSI_CARD_MAX] = { 0, 0, 0, 0 };
 double scsi_bus_speed[SCSI_BUS_MAX] = { 0.0, 0.0, 0.0, 0.0 };
@@ -58,6 +59,7 @@ static SCSI_CARD scsi_cards[] = {
     // clang-format off
     { &device_none,              },
     /* ISA */
+    { &scsi_tmc850m_device,      },
     { &scsi_lcs6821n_device,     },
     { &scsi_rt1000b_device,      },
     { &scsi_t128_device,         },
