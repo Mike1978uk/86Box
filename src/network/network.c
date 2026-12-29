@@ -101,6 +101,7 @@ static const NETWORK_CARD net_cards[] = {
     { &ne1000_device              },
     { &ne2000_device              },
     { &daynaport_device           },
+    { &daynaport_plus_device      },
     { &rtl8019as_pnp_device       },
     { &wd8003e_device             },
     { &wd8003eb_device            },

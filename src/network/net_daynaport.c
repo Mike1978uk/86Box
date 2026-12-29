@@ -13,6 +13,11 @@
  *          firmware, lib/SCSI2SD/src/firmware/network.c in
  *          https://github.com/BlueSCSI/BlueSCSI-v2
  *
+ *          The DaynaPORT+ is the same adapter with the additions of
+ *          https://github.com/Mike1978uk/win95-intel-inboard-386pc : READ
+ *          records padded to 128-byte blocks, a page that says so, and a
+ *          longer receive queue.
+ *
  * Authors: Inboard Project
  *
  *          Copyright 2026 Inboard Project.
@@ -31,12 +36,18 @@
 #include <86box/scsi_device.h>
 #include <86box/thread.h>
 #include <86box/network.h>
-#include <86box/plat_unused.h>
 
 #define DP_QUEUE      20      /* one slot is kept free: 19 frames */
+#define DP_QUEUE_PLUS 64      /* 63 frames */
 #define DP_SLOT       1520    /* frame + FCS */
 #define DP_BUF        65536
 #define DP_MAX_RECORD 1530    /* 6-byte header + the largest frame + slack */
+#define DP_BLOCK      128     /* the block size of an NCR 53C400 */
+
+/* DaynaPORT+ capability page (INQUIRY EVPD C0h), feature bits in byte 8. */
+#define DP_CAP_PAGE     0xc0
+#define DP_CAP_BLOCK    0x01  /* READ CDB[5] bit 5: records padded to 128 bytes */
+#define DP_CAP_DROP_NEW 0x02  /* a full queue drops the new frame, keeps the rest */
 
 typedef struct dayna_t {
     scsi_common_t  sc;        /* first: the SCSI layer casts us to scsi_common_t */
@@ -48,10 +59,12 @@ typedef struct dayna_t {
     uint8_t        id;
     uint8_t        out_cmd;   /* opcode whose DATA OUT is pending */
     uint8_t        out_flags;
+    uint8_t        plus;
+    int            slots;
     int            rd;
     int            wr;
-    uint16_t       len[DP_QUEUE];
-    uint8_t        q[DP_QUEUE][DP_SLOT];
+    uint16_t       len[DP_QUEUE_PLUS];
+    uint8_t        q[DP_QUEUE_PLUS][DP_SLOT];
 } dayna_t;
 
 static uint32_t
@@ -73,7 +86,7 @@ static int
 dayna_rx(void *priv, uint8_t *buf, int len)
 {
     dayna_t *dev  = (dayna_t *) priv;
-    int      next = (dev->wr + 1) % DP_QUEUE;
+    int      next = (dev->wr + 1) % dev->slots;
     uint8_t *slot;
     uint32_t crc;
 
@@ -126,24 +139,31 @@ dayna_check(dayna_t *dev, uint8_t key, uint8_t asc)
 
 /* READ(6): a 6-byte header (length including the FCS, three zeros, 0x10 if
    another record follows in this transfer), then the frame. An empty queue
-   gives a header of zeros. Bit 6 of CDB[5] allows several records. */
+   gives a header of zeros. Bit 6 of CDB[5] allows several records. On the
+   DaynaPORT+, bit 5 pads each record to whole 128-byte blocks and implies bit 6. */
 static int32_t
 dayna_read(dayna_t *dev, const uint8_t *cdb)
 {
-    uint8_t *b     = dev->sc.temp_buffer;
-    uint32_t size  = (cdb[3] << 8) | cdb[4];
-    uint32_t total = 0;
-    uint8_t *last  = NULL;
+    uint8_t *b       = dev->sc.temp_buffer;
+    uint32_t size    = (cdb[3] << 8) | cdb[4];
+    int      blocked = dev->plus && (cdb[5] & 0x20);
+    uint32_t slot    = blocked ? ((DP_MAX_RECORD + 6 + DP_BLOCK - 1) & ~(DP_BLOCK - 1)) : DP_MAX_RECORD;
+    uint32_t total   = 0;
+    uint8_t *last    = NULL;
 
     if (dev->rd == dev->wr) {
-        memset(b, 0, 6);
-        return 6;
+        int n = blocked ? DP_BLOCK : 6;
+        memset(b, 0, n);
+        return n;
     }
 
     while (dev->rd != dev->wr) {
         uint16_t len = dev->len[dev->rd];
+        uint32_t pad = blocked ? ((uint32_t) - (len + 6)) & (DP_BLOCK - 1) : 0;
 
-        if (total && (((total + DP_MAX_RECORD) > size) || (total >= (2 * DP_MAX_RECORD))))
+        if (total && (((total + slot) > size) || (!blocked && (total >= (2 * DP_MAX_RECORD)))))
+            break;
+        if ((total + 6 + len + pad) > DP_BUF)
             break;
 
         if (last)
@@ -153,10 +173,11 @@ dayna_read(dayna_t *dev, const uint8_t *cdb)
         last[1] = len & 0xff;
         last[2] = last[3] = last[4] = last[5] = 0;
         memcpy(last + 6, dev->q[dev->rd], len);
-        total += 6 + len;
-        dev->rd = (dev->rd + 1) % DP_QUEUE;
+        memset(last + 6 + len, 0, pad);
+        total += 6 + len + pad;
+        dev->rd = (dev->rd + 1) % dev->slots;
 
-        if (!(cdb[5] & 0x40))
+        if (!blocked && !(cdb[5] & 0x40))
             break;
     }
     return total;
@@ -218,6 +239,21 @@ dayna_command(scsi_common_t *sc, const uint8_t *cdb)
             return;
 
         case 0x12: /* INQUIRY */
+            if (dev->plus && (cdb[1] & 1) && (cdb[2] == DP_CAP_PAGE)) {
+                /* The plain adapter rejects the page, which is how a host tells the two apart. */
+                memset(b, 0, 12);
+                b[0] = 0x03;
+                b[1] = DP_CAP_PAGE;
+                b[3] = 8;
+                b[4] = 1;               /* page version */
+                b[5] = dev->slots - 1;  /* frames the queue holds */
+                b[8] = DP_CAP_BLOCK | DP_CAP_DROP_NEW;
+                n    = cdb[4] ? cdb[4] : 12;
+                if (n > 12)
+                    n = 12;
+                dayna_set_phase(dev, SCSI_PHASE_DATA_IN, n);
+                return;
+            }
             if ((cdb[1] & 1) || cdb[2]) {
                 dayna_check(dev, SENSE_ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
                 return;
@@ -327,11 +363,13 @@ dayna_reset(scsi_common_t *sc)
 }
 
 static void *
-dayna_init(UNUSED(const device_t *info))
+dayna_init(const device_t *info)
 {
     dayna_t *dev = calloc(1, sizeof(dayna_t));
     int      mac;
 
+    dev->plus           = info->local;
+    dev->slots          = dev->plus ? DP_QUEUE_PLUS : DP_QUEUE;
     dev->sc.tf          = calloc(1, sizeof(ide_tf_t));
     dev->sc.temp_buffer = calloc(1, DP_BUF);
     dev->sc.temp_buffer_sz = DP_BUF;
@@ -449,6 +487,20 @@ const device_t daynaport_device = {
     .internal_name = "daynaport",
     .flags         = DEVICE_ISA,
     .local         = 0,
+    .init          = dayna_init,
+    .close         = dayna_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = dayna_config
+};
+
+const device_t daynaport_plus_device = {
+    .name          = "DaynaPORT+ SCSI/Link (BlueSCSI)",
+    .internal_name = "daynaport_plus",
+    .flags         = DEVICE_ISA,
+    .local         = 1,
     .init          = dayna_init,
     .close         = dayna_close,
     .reset         = NULL,

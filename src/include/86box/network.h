@@ -265,6 +265,7 @@ extern const device_t threec905b_onboard_device;
 
 /* Dayna */
 extern const device_t daynaport_device;
+extern const device_t daynaport_plus_device;
 
 /* Novell NE2000 and compatibles */
 extern const device_t ne1000_device;
