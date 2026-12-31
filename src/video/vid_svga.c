@@ -260,6 +260,10 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             if (dev->dac_mask != val)
                 ibm8514_redraw(svga);
             dev->dac_mask = val;
+            if (ATI_GRAPHICS_ULTRA && (svga->dac_mask != val)) { /*one DAC: see 3C6h*/
+                svga->dac_mask   = val;
+                svga->fullchange = svga->monitor->mon_changeframecount;
+            }
             break;
         case 0x2eb:
         case 0x2ec:
@@ -295,6 +299,12 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
                         dev->pallook[index] = makecol32(video_6to8[dev->_8514pal[index].r & 0x3f], video_6to8[dev->_8514pal[index].g & 0x3f], video_6to8[dev->_8514pal[index].b & 0x3f]);
                     dev->dac_pos  = 0;
                     dev->dac_addr = (dev->dac_addr + 1) & 0xff;
+                    if (ATI_GRAPHICS_ULTRA) { /*one DAC: see 3C6h*/
+                        svga->vgapal[index]  = dev->_8514pal[index];
+                        svga->pallook[index] = dev->pallook[index];
+                        svga->dac_addr       = dev->dac_addr;
+                        svga->fullchange     = svga->monitor->mon_changeframecount;
+                    }
                     break;
 
                 default:
@@ -421,6 +431,12 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             break;
         case 0x3c6:
             svga->dac_mask = val;
+            /* The Graphics Ultra has one DAC behind the VGA and 8514/A port sets, so both share its
+               palette and pixel mask. */
+            if ((dev != NULL) && ATI_GRAPHICS_ULTRA && (dev->dac_mask != val)) {
+                dev->dac_mask = val;
+                ibm8514_redraw(svga);
+            }
             break;
         case 0x3c7:
         case 0x3c8:
@@ -462,6 +478,12 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
                         svga->pallook[index] = makecol32(video_6to8[svga->vgapal[index].r & 0x3f], video_6to8[svga->vgapal[index].g & 0x3f], video_6to8[svga->vgapal[index].b & 0x3f]);
                     svga->dac_pos  = 0;
                     svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+                    if ((dev != NULL) && ATI_GRAPHICS_ULTRA) { /*one DAC: see 3C6h*/
+                        dev->_8514pal[index] = svga->vgapal[index];
+                        dev->pallook[index]  = svga->pallook[index];
+                        dev->dac_addr        = svga->dac_addr;
+                        ibm8514_redraw(svga);
+                    }
                     break;
 
                 default:
