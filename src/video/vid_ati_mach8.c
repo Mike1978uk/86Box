@@ -393,6 +393,17 @@ mach_frgd_sel(mach_t *mach, ibm8514_t *dev)
     return sel;
 }
 
+/* Graphics Ultra (measured on a real card; Mach32 guide, PATT_DATA): a linear monochrome
+   pattern is PATT_LENGTH + 1 bits taken from PATT_DATA_10 onward, starting at PATT_INDEX and
+   not aligned to the destination. The low byte of a word comes first, bit 7 of a byte first. */
+static int
+mach_mono_patt_bit(mach_t *mach, int i)
+{
+    int pos = (mach->accel.patt_idx + i) % (mach->accel.patt_len + 1);
+
+    return (mach->accel.mono_pattern_normal[pos >> 3] >> (7 - (pos & 7))) & 1;
+}
+
 static void
 mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint32_t cpu_dat, UNUSED(svga_t *svga), mach_t *mach, ibm8514_t *dev)
 {
@@ -1244,6 +1255,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                             mix = mach->accel.mono_pattern[dev->accel.dy & 7][dev->accel.dx & 7];
                         else if ((dev->accel_bpp == 24) && (frgd_sel == 5))
                             mix = 0x01;
+                        else if (ATI_GRAPHICS_ULTRA) /*every row starts at PATT_INDEX*/
+                            mix = mach_mono_patt_bit(mach, dev->accel.sx);
                         else {
                             if (!dev->accel.temp_cnt) {
                                 dev->accel.temp_cnt = 8;
@@ -1531,7 +1544,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                            position at its end: TEST.COM's next host-data blit starts there. */
                         if (mach->accel.dp_config != 0x6011) {
                             if ((mono_src == 2) || (mono_src == 3) || (mach->accel.dp_config & 0x02) ||
-                                (frgd_sel == 3) || (bkgd_sel == 3))
+                                (!ATI_GRAPHICS_ULTRA && ((frgd_sel == 3) || (bkgd_sel == 3))))
                                 return;
                         }
                         if ((mono_src == 1) && (frgd_sel == 5) && (dev->accel_bpp == 24))
@@ -2208,7 +2221,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                every pixel. Take the data path, the pitch and the offset from the
                8514/A side whenever the extended one has no draw enabled. */
             /* Graphics Ultra (measured on a real card): only the order of the DP_CONFIG and FRGD_MIX writes decides. */
-            compat_scan = mach->accel.dp_compat && !(mach->accel.dp_config & 0x10);
+            compat_scan = mach->accel.dp_compat && (ATI_GRAPHICS_ULTRA || !(mach->accel.dp_config & 0x10));
             if (compat_scan) {
                 frgd_sel    = dev->accel.frgd_sel;
                 bkgd_sel    = dev->accel.bkgd_sel;
@@ -2456,7 +2469,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
             if (mono_src == 1) {
                 count               = mach->accel.width;
                 mix_dat             = mach->accel.mono_pattern_normal[0];
-                dev->accel.temp_cnt = 8; /*Graphics Ultra: pattern bit number*/
+                dev->accel.temp_cnt = ATI_GRAPHICS_ULTRA ? 0 : 8; /*Graphics Ultra: pattern bit number*/
             }
 
 
@@ -2466,6 +2479,10 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         mix = 1;
                         break;
                     case 1:
+                        if (ATI_GRAPHICS_ULTRA) {
+                            mix = mach_mono_patt_bit(mach, dev->accel.temp_cnt++);
+                            break;
+                        }
                         if (!dev->accel.temp_cnt) {
                             dev->accel.temp_cnt = 8;
                             mix_dat >>= 8;
