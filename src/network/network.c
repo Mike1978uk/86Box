@@ -198,6 +198,13 @@ int  network_ndev;
 netdev_t network_devs[NET_HOST_INTF_MAX];
 
 /* Local variables. */
+
+/* The address each attached network card started with. */
+static struct {
+    bool    valid;
+    uint8_t addr[6];
+} net_cards_mac[NET_CONF_MAX];
+
 #ifdef ENABLE_NETWORK_LOG
 int             network_do_log = ENABLE_NETWORK_LOG;
 static FILE    *network_dump   = NULL;
@@ -643,6 +650,12 @@ network_attach_internal(void *card_drv, uint8_t *mac, NETRXCB rx,
 
     }
 
+    /* The internal modem has no card number of its own. */
+    if (!internal_modem) {
+        memcpy(net_cards_mac[card->card_num].addr, mac, sizeof(net_cards_mac[card->card_num].addr));
+        net_cards_mac[card->card_num].valid = true;
+    }
+
     timer_add(&card->timer, network_rx_queue, card, 0);
     timer_on_auto(&card->timer, 100);
 
@@ -667,6 +680,9 @@ netcard_close(netcard_t *card)
     timer_stop(&card->timer);
     card->host_drv.close(card->host_drv.priv);
 
+    if (!card->internal_modem)
+        net_cards_mac[card->card_num].valid = false;
+
     thread_close_mutex(card->tx_mutex);
     thread_close_mutex(card->rx_mutex);
     for (int i = 0; i < NET_QUEUE_COUNT; i++) {
@@ -690,6 +706,21 @@ network_close(void)
 }
 
 /*
+ * Prepare for a hard reset, before the machine is initialized.
+ *
+ * An on-board controller is attached with the machine, and it is the first
+ * network card. After the previous network_reset(), both numbers are still
+ * those that follow from the last card. The SLiRP networks are only counted
+ * from here, so that each card and modem gets one of its own.
+ */
+void
+network_pre_reset(void)
+{
+    net_card_current = 0;
+    slirp_card_num   = 2;
+}
+
+/*
  * Reset the network card(s).
  *
  * This function is called each time the system is reset,
@@ -703,7 +734,6 @@ network_reset(void)
     ui_sb_update_icon(SB_NETWORK, 0);
     ui_sb_update_icon_write(SB_NETWORK, 0);
 
-    slirp_card_num = 2;
 #ifdef ENABLE_NETWORK_LOG
     network_dump_mutex = thread_create_mutex();
 #endif
@@ -856,6 +886,38 @@ network_is_connected(int id)
         return 0;
 
     return !(net_cards_conf[id].link_state & NET_LINK_DOWN);
+}
+
+/* The address the card started with, or NULL if it isn't attached. */
+const uint8_t *
+network_get_mac(int id)
+{
+    if ((id < 0) || (id >= NET_CONF_MAX) || !net_cards_mac[id].valid)
+        return NULL;
+
+    return net_cards_mac[id].addr;
+}
+
+/* The name of a NET_TYPE_* in the configuration file. */
+const char *
+network_type_get_internal_name(int net_type)
+{
+    switch (net_type) {
+        case NET_TYPE_SLIRP:
+            return "slirp";
+        case NET_TYPE_PCAP:
+            return "pcap";
+        case NET_TYPE_VDE:
+            return "vde";
+        case NET_TYPE_TAP:
+            return "tap";
+        case NET_TYPE_NLSWITCH:
+            return "nlswitch";
+        case NET_TYPE_NRSWITCH:
+            return "nrswitch";
+        default:
+            return "none";
+    }
 }
 
 int

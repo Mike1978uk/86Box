@@ -215,6 +215,7 @@ extern netcard_t *network_attach(void *card_drv, uint8_t *mac, NETRXCB rx, NETSE
 extern netcard_t *network_attach_modem(void *card_drv, uint8_t *mac, NETRXCB rx);
 extern void       netcard_close(netcard_t *card);
 extern void       network_close(void);
+extern void       network_pre_reset(void);
 extern void       network_reset(void);
 extern int        network_available(void);
 extern void       network_tx(netcard_t *card, uint8_t *, int);
@@ -226,6 +227,8 @@ extern int net_tap_prepare(void);
 
 extern void            network_connect(int id, int connect);
 extern int             network_is_connected(int id);
+extern const uint8_t  *network_get_mac(int id);
+extern const char     *network_type_get_internal_name(int net_type);
 extern int             network_dev_available(int);
 extern int             network_dev_to_id(char *);
 extern int             network_card_available(int);

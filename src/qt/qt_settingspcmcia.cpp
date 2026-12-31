@@ -107,7 +107,6 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             scSockets[s]->addDevice(card.dev, card.name);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
-        k.wanted = pcmcia_card_type[s]; /* listed by updateCards() */
 
         /* A network card links as an adapter of the Network settings does:
            the NET_CARD_MAX + socket entry of net_cards_conf. */
@@ -254,6 +253,8 @@ SettingsPcmcia::updateCards(int s)
     for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
         /* A CompactFlash card is inserted with its image from the status bar. */
         if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
+            continue;
+        if (!device_available(card.dev)) /* its ROMs are not there */
             continue;
         if ((s < socketCount()) &&
             !pcmcia_config_card_fits(card.id, s, machineId, controller->currentData().toInt()))

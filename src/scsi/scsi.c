@@ -32,6 +32,7 @@
 #include <86box/plat.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
+#include <86box/scsi_cei3plus.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
 #include <86box/rdisk.h>
@@ -48,6 +49,7 @@
 #include <86box/scsi_qlogic.h>
 #include <86box/scsi_spock.h>
 #include <86box/scsi_tmc950.h>
+#include <86box/scsi_wdatxt.h>
 #include <86box/virtio.h>
 #include <86box/scsi_pc98.h>
 #include <86box/mem.h>
@@ -79,6 +81,8 @@ static SCSI_CARD scsi_cards[] = {
     { &scsi_t128_device,         },
     { &scsi_t130_device,         },
     { &scsi_t130b_device,        },
+    { &scsi_wdatxt_device,       },
+    { &scsi_cei3plus_device,     },
     /* ISA/Sidecar */
     { &scsi_ls2000_device,       },
     /* ISA16 */

@@ -132,6 +132,9 @@ FAKE(apa1460_device, 3);
 FAKE(pccard_cf_device, 4);
 FAKE(rtl8139c_plus_cardbus_device, 5);
 FAKE(usb_belkin_f5u022_device, 6);
+FAKE(xj5560_device, 7);
+FAKE(xj1560_device, 8);
+FAKE(ibm56k_device, 9);
 
 static void
 poll(int n)
